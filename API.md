@@ -51,10 +51,11 @@ TCP/TLS session. See [Builder options: Scout](#builder-options-scout).
 | `clientKeyPath(String)`                   | `""`                           | Client private key for mTLS. PEM `.key`/`.pem`, or same `.p12` as `clientCertPath`. |
 | `keyStorePassword(char[])`                | `"changeit"`                   | Password for PKCS12 trust and key stores. Ignored for PEM. |
 | `verifyHostname(boolean)`                 | `true`                         | Verify the router's cert SAN against the endpoint host. Turn off ONLY for lab/dev. |
+| `trustAllServers(boolean)`                | `false`                        | Skip server CA and hostname validation while keeping mTLS client cert presentation active. Mutually exclusive with `rootCaCertPath`. |
 | `leaseMs(long)`                           | `ZenohSession.DEFAULT_LEASE_MS`| Session lease (keepalive interval). |
 | `defaultQos(Qos)`                         | `Qos.DEFAULT` (no ext emitted) | Publisher-scope default `Qos`; applies to every `publish(...)` unless overridden per call. |
 | `defaultPriority(Priority)`               | `Priority.DATA`                | Sugar for `defaultQos(Qos.of(p))`. |
-| `autoTimestamp(boolean)`                  | `false`                        | If `true`, stamp every publish with a fresh `Timestamp` (`now()` + session ZID). *Blocked by upstream #7 for current-date wall clock values; safe for hand-picked timestamps.* |
+| `autoTimestamp(boolean)`                  | `false`                        | If `true`, stamp every publish with a fresh `Timestamp` (`now()` + session ZID). |
 | `originNodeId(long)`                      | `0` (no ext emitted)           | Publisher-scope u32 origin routing id. |
 
 ### QoS / Timestamp / NodeId in one page
@@ -143,6 +144,7 @@ three `recordTopics*` options have no publisher equivalent.
 | `clientKeyPath(String)`                   | `""`                           | Client key for mTLS. |
 | `keyStorePassword(char[])`                | `"changeit"`                   | PKCS12 password. |
 | `verifyHostname(boolean)`                 | `true`                         | Hostname verification. |
+| `trustAllServers(boolean)`                | `false`                        | Skip server CA and hostname validation (mTLS client cert still sent). Mutually exclusive with `rootCaCertPath`. |
 | `leaseMs(long)`                           | `ZenohSession.DEFAULT_LEASE_MS`| Session lease. |
 | `recordTopics(boolean)`                   | `false`                        | Record every topic seen for the life of the subscriber; read it back with `recordedTopics()`. |
 | `recordTopicsPattern(String)`             | `"**"`                         | Key expression the recorder watches. Ignored unless `recordTopics` is set. |
@@ -496,6 +498,8 @@ sub.close();
 | `payload()`        | `byte[]`   | Returns a defensive clone; safe to mutate. |
 | `payloadAsString()`| `String`   | UTF-8 decode. |
 | `encoding()`       | `Encoding` | Encoding hint from the sender (may be null / unknown). |
+| `timestamp()`      | `Timestamp`| HLC timestamp from `Put` (or `Push` ext fallback), or `null`. |
+| `timestampStack()` | `TimestampStack` | Zenoh 1.10+ hop-by-hop latency stack from `Push` ext `0x07`, or `null`. |
 
 ### Topic discovery (find what's out there)
 

@@ -216,6 +216,7 @@ try (PureJavaZenohPublisher pub = PureJavaZenohPublisher.builder()
         .clientKeyPath("D:\\GOAT\\client-key.pem")       // default: none (no mTLS)
         .keyStorePassword("changeit".toCharArray())      // PKCS12 only; default: changeit
         .verifyHostname(false)                           // default: true
+        .trustAllServers(false)                          // default: false (cannot pair with rootCaCertPath)
 
         // ---- publisher-scope QoS defaults ------------------------
         .defaultQos(new Qos(Priority.DATA_HIGH,
@@ -263,6 +264,7 @@ Builder reference:
 | `clientKeyPath(String)` | empty | Client private key for mTLS. For PEM you must set both this and `clientCertPath`. For PKCS12 set both to the same `.p12` file. |
 | `keyStorePassword(char[])` | `changeit` | Used for PKCS12 stores only. PEM files need no password. |
 | `verifyHostname(boolean)` | `true` | Set to `false` when connecting to a bare IP whose server certificate lists only hostnames as SANs. Trust is still anchored to the CA root. |
+| `trustAllServers(boolean)` | `true` skips server CA and hostname validation | Default `false`. Lets you run mTLS with your client cert and key even when you don't have the router's CA. Cannot be combined with `rootCaCertPath`; removes active MITM protection on the server side. |
 | `defaultQos(Qos)` | `Qos.DEFAULT` | Priority, congestion control, and the Express bit, applied to every publish call unless overridden. |
 | `defaultPriority(Priority)` | `Priority.DATA` | Convenience wrapper for `defaultQos(Qos.of(p))`. |
 | `autoTimestamp(boolean)` | `false` | When true, every message carries a fresh timestamp built from the wall clock and the session ZenohId. |

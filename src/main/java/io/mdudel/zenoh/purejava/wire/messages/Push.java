@@ -10,6 +10,7 @@ import io.mdudel.zenoh.purejava.wire.PushExts;
 import io.mdudel.zenoh.purejava.wire.Qos;
 import io.mdudel.zenoh.purejava.wire.RBuf;
 import io.mdudel.zenoh.purejava.wire.Timestamp;
+import io.mdudel.zenoh.purejava.wire.TimestampStack;
 import io.mdudel.zenoh.purejava.wire.WBuf;
 
 import java.nio.charset.StandardCharsets;
@@ -111,11 +112,28 @@ public record Push(
      * {@link PushExts} for the individual extension encoders.</p>
      */
     public static Push ofPut(String keyExpr, Put put, Qos qos, Timestamp ts, long nodeId) {
+        return ofPut(keyExpr, put, qos, ts, nodeId, null);
+    }
+
+    /**
+     * Overload of {@link #ofPut(String, Put, Qos, Timestamp, long)} that also
+     * accepts an optional Zenoh 1.10+ {@link TimestampStack}.
+     *
+     * @param keyExpr target key expression
+     * @param put     encoded PUT payload carrier
+     * @param qos     QoS descriptor, or {@code null} / {@link Qos#DEFAULT} to omit
+     * @param ts      network timestamp, or {@code null} to omit
+     * @param nodeId  u32 origin routing id, or {@code 0} to omit
+     * @param tsStack hop-by-hop timestamp stack, or {@code null} to omit
+     * @return constructed {@code Push}
+     */
+    public static Push ofPut(String keyExpr, Put put, Qos qos, Timestamp ts,
+                             long nodeId, TimestampStack tsStack) {
         if (keyExpr == null || keyExpr.isEmpty()) {
             throw new IllegalArgumentException("keyExpr must be non-empty");
         }
         return new Push(0, keyExpr, false,
-                PushExts.buildPushExtensions(qos, ts, nodeId),
+                PushExts.buildPushExtensions(qos, ts, nodeId, tsStack),
                 put.encode());
     }
 

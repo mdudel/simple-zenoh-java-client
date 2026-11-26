@@ -34,7 +34,9 @@ import java.util.Locale;
  *       one, since a plaintext default here would defeat the point of
  *       this sample.</li>
  *   <li>{@code rootCaCertPath} - path to the CA root PEM used to verify
- *       the router's server certificate. Required.</li>
+ *       the router's server certificate, or {@code "-"} / {@code "none"}
+ *       to trust the server without a CA (equivalent to
+ *       {@code --trust-all-servers}).</li>
  *   <li>{@code clientCertPath} - path to the client leaf certificate
  *       PEM (mTLS). Required.</li>
  *   <li>{@code clientKeyPath} - path to the client private key PEM
@@ -47,7 +49,7 @@ import java.util.Locale;
  *       Default {@code 1000}.</li>
  * </ol>
  *
- * <p>Optional named QoS / Timestamp / NodeId flags (accepted anywhere
+ * <p>Optional named QoS / Timestamp / NodeId / TLS flags (accepted anywhere
  * in args, in any order, stripped from the positional sequence before
  * defaults apply): see {@link ZenohJavaPub}'s class-level Javadoc for
  * the full list. Same names, same semantics, same skip-when-default
@@ -59,6 +61,7 @@ import java.util.Locale;
  *   <li>{@code --express}</li>
  *   <li>{@code --auto-timestamp}</li>
  *   <li>{@code --node-id=<u32>}</li>
+ *   <li>{@code --trust-all-servers}</li>
  * </ul>
  *
  * <p><b>Hostname verification is disabled</b> in this sample. The
@@ -92,11 +95,12 @@ public class ZenohJavaTlsPub {
         // Named flags parsed and stripped first so the positional
         // contract (endpoint / rootCa / cert / key / keyExpr / count /
         // interval) is not disturbed by flag placement.
-        Priority          priority       = null;
-        CongestionControl congestion     = CongestionControl.DROP;
-        boolean           express        = false;
-        boolean           autoTimestamp  = false;
-        long              nodeId         = 0L;
+        Priority          priority        = null;
+        CongestionControl congestion      = CongestionControl.DROP;
+        boolean           express         = false;
+        boolean           autoTimestamp   = false;
+        boolean           trustAllServers = false;
+        long              nodeId          = 0L;
 
         List<String> positional = new ArrayList<>(args.length);
         for (String a : args) {
@@ -125,13 +129,18 @@ public class ZenohJavaTlsPub {
                                 || value.equalsIgnoreCase("true")
                                 || value.equals("1");
                         break;
+                    case "trust-all-servers":
+                        trustAllServers = value.isEmpty()
+                                || value.equalsIgnoreCase("true")
+                                || value.equals("1");
+                        break;
                     case "node-id":
                         nodeId = Long.parseLong(value);
                         break;
                     default:
                         System.err.println("[zenoh-java-tls-pub] Unknown flag: " + a);
                         System.err.println("  Expected one of --priority, --congestion, --express,"
-                                + " --auto-timestamp, --node-id");
+                                + " --auto-timestamp, --node-id, --trust-all-servers");
                         System.exit(2);
                         return;
                 }
@@ -144,10 +153,10 @@ public class ZenohJavaTlsPub {
         if (positional.size() < 4) {
             System.err.println("Usage:");
             System.err.println("  java -cp target/classes sample.zenoh.ZenohJavaTlsPub \\");
-            System.err.println("    <endpoint> <rootCaCertPath> <clientCertPath> <clientKeyPath> \\");
+            System.err.println("    <endpoint> <rootCaCertPath|none> <clientCertPath> <clientKeyPath> \\");
             System.err.println("    [keyExpr] [count] [interval-ms] \\");
             System.err.println("    [--priority=<name>] [--congestion=<drop|block>] [--express] \\");
-            System.err.println("    [--auto-timestamp] [--node-id=<u32>]");
+            System.err.println("    [--auto-timestamp] [--node-id=<u32>] [--trust-all-servers]");
             System.err.println();
             System.err.println("Example (Windows):");
             System.err.println("  java -cp target/classes sample.zenoh.ZenohJavaTlsPub ^");
@@ -164,6 +173,12 @@ public class ZenohJavaTlsPub {
         String rootCaCertPath = positional.get(1);
         String clientCertPath = positional.get(2);
         String clientKeyPath  = positional.get(3);
+        if (trustAllServers
+                || "-".equals(rootCaCertPath)
+                || "none".equalsIgnoreCase(rootCaCertPath)) {
+            trustAllServers = true;
+            rootCaCertPath = "";
+        }
         String key            = positional.size() > 4 ? positional.get(4) : "demo/greeting";
         int    count;
         long   interval;
@@ -203,10 +218,11 @@ public class ZenohJavaTlsPub {
                 + "\n" + pad + "key=" + key
                 + "\n" + pad + "count=" + count
                 + "\n" + pad + "interval(mS)=" + interval
-                + "\n" + pad + "rootCA=" + rootCaCertPath
+                + "\n" + pad + "rootCA=" + (trustAllServers ? "<trust-all-servers>" : rootCaCertPath)
                 + "\n" + pad + "cert=" + clientCertPath
                 + "\n" + pad + "key(pem)=" + clientKeyPath
                 + "\n" + pad + "verifyHostname=false (typical for IP-only endpoints)"
+                + "\n" + pad + "trustAllServers=" + trustAllServers
                 + "\n" + pad + "qos=" + qosLabel
                 + "\n" + pad + "autoTimestamp=" + autoTimestamp
                 + "\n" + pad + "nodeId=" + nodeId
@@ -214,12 +230,9 @@ public class ZenohJavaTlsPub {
 
         // ----- 5. Publish loop -----------------------------------------
         try {
-            // mTLS builder: server-cert verification via rootCA PEM,
-            // client-cert authentication via cert+key PEM pair.
-            // verifyHostname(false) matches the sibling sub sample for
-            // the typical IP-endpoint field case. All QoS / Timestamp /
-            // NodeId knobs are opt-in; passing DEFAULT / false / 0
-            // emits no extension bytes at all.
+            // mTLS builder: server-cert verification via rootCA PEM (or
+            // skipped when trustAllServers is enabled), client-cert
+            // authentication via cert+key PEM pair.
             PureJavaZenohPublisher zenohPublisher = PureJavaZenohPublisher.builder()
                     .connectEndpoint(endpoint)
                     .keyExpr(key)
@@ -227,6 +240,7 @@ public class ZenohJavaTlsPub {
                     .clientCertPath(clientCertPath)
                     .clientKeyPath(clientKeyPath)
                     .verifyHostname(false)
+                    .trustAllServers(trustAllServers)
                     .defaultQos(qos)
                     .autoTimestamp(autoTimestamp)
                     .originNodeId(nodeId)

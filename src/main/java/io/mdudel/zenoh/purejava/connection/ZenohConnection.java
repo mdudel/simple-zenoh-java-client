@@ -43,6 +43,7 @@ public final class ZenohConnection implements AutoCloseable {
     private final String clientKeyPath;
     private final char[] keyStorePassword;
     private final boolean verifyHostname;
+    private final boolean trustAllServers;
     private final long leaseMs;
     private final boolean localRouting;
     private final Path zenohAuthPublicKey;
@@ -62,6 +63,7 @@ public final class ZenohConnection implements AutoCloseable {
         clientKeyPath = nonNull(b.clientKeyPath);
         keyStorePassword = b.keyStorePassword == null ? null : b.keyStorePassword.clone();
         verifyHostname = b.verifyHostname;
+        trustAllServers = b.trustAllServers;
         leaseMs = b.leaseMs;
         localRouting = b.localRouting;
         zenohAuthPublicKey = b.zenohAuthPublicKey;
@@ -224,8 +226,16 @@ public final class ZenohConnection implements AutoCloseable {
 
     private TlsConfig buildTlsConfig() throws IOException {
         TlsConfig.Builder tls = TlsConfig.builder().verifyHostname(verifyHostname);
-        if (rootCaCertPath.isEmpty()) tls.trustSystem();
-        else {
+        if (trustAllServers) {
+            if (!rootCaCertPath.isEmpty()) {
+                throw new IOException(
+                        "trustAllServers(true) cannot be combined with rootCaCertPath: "
+                                + rootCaCertPath);
+            }
+            tls.trustAllServers();
+        } else if (rootCaCertPath.isEmpty()) {
+            tls.trustSystem();
+        } else {
             Path ca = readable(rootCaCertPath, "rootCaCertPath");
             if (isPem(ca)) tls.trustStorePem(ca);
             else if (isPkcs12(ca)) tls.trustStore(ca, keyStorePassword);
@@ -269,6 +279,7 @@ public final class ZenohConnection implements AutoCloseable {
         private String clientKeyPath = "";
         private char[] keyStorePassword = "changeit".toCharArray();
         private boolean verifyHostname = true;
+        private boolean trustAllServers = false;
         private long leaseMs = ZenohSession.DEFAULT_LEASE_MS;
         private boolean localRouting = true;
         private Path zenohAuthPublicKey;
@@ -286,6 +297,8 @@ public final class ZenohConnection implements AutoCloseable {
             return this;
         }
         public Builder verifyHostname(boolean value) { verifyHostname = value; return this; }
+        /** Skip CA and hostname validation of the remote server certificate. Mutually exclusive with {@code rootCaCertPath}. */
+        public Builder trustAllServers(boolean value) { trustAllServers = value; return this; }
         public Builder leaseMs(long value) { leaseMs = value; return this; }
         /** Same-session publications are delivered locally by default, matching official Zenoh semantics. */
         public Builder localRouting(boolean value) { localRouting = value; return this; }

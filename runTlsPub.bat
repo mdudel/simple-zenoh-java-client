@@ -33,8 +33,8 @@ REM                             background         - lowest priority, best-effor
 REM   --congestion=<drop|block>   default: drop
 REM   --express                   sets the Express bit
 REM   --auto-timestamp            stamp every message with now()
-REM                               (blocked by upstream #7 for real dates)
 REM   --node-id=<u32>             origin routing id; default 0 (suppressed)
+REM   --trust-all-servers         skip server CA validation (mTLS client cert still sent)
 REM
 REM Examples:
 REM   runTlsPub.bat
@@ -191,6 +191,13 @@ if /I "%ARG%"=="--auto-timestamp" (
     if "%~2"=="0"        (set "EXTRA=%EXTRA% --auto-timestamp=0"     & shift & shift & goto :argloop)
 )
 
+if /I "%ARG%"=="--trust-all-servers" (
+    if /I "%~2"=="true"  (set "EXTRA=%EXTRA% --trust-all-servers=true"  & shift & shift & goto :argloop)
+    if /I "%~2"=="false" (set "EXTRA=%EXTRA% --trust-all-servers=false" & shift & shift & goto :argloop)
+    if "%~2"=="1"        (set "EXTRA=%EXTRA% --trust-all-servers=1"     & shift & shift & goto :argloop)
+    if "%~2"=="0"        (set "EXTRA=%EXTRA% --trust-all-servers=0"     & shift & shift & goto :argloop)
+)
+
 if "%ARG:~0,2%"=="--" (
     set "EXTRA=%EXTRA% %ARG%"
     shift
@@ -341,8 +348,8 @@ echo.
 echo   --congestion=^<drop^|block^>   default: drop
 echo   --express                   sets the Express bit
 echo   --auto-timestamp            stamp every message with now()
-echo                               (blocked by upstream #7 for real dates)
 echo   --node-id=^<u32^>             origin routing id; default 0 (suppressed)
+echo   --trust-all-servers         skip server CA validation (mTLS client cert still sent)
 echo.
 echo EXAMPLES:
 echo   runTlsPub.bat --help

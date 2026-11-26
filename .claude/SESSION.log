@@ -8,6 +8,65 @@ what was done, decisions made, and what's next.
 
 ---
 
+## 2026-11-26 (branch `1.10.2`: CA-less mTLS, unsigned u64 VarInt, DeclareFinal, TimestampStack)
+
+Assessed upstream `eclipse-zenoh/zenoh` `1.10.2` (and `main` at `72ea967`)
+against our wire layer, created branch `1.10.2`, and implemented all four
+follow-up items:
+
+1. **mTLS / TLS without a server Root CA (`trustAllServers`)**:
+   - Added `TlsConfig.Builder.trustAllServers()` / `trustAllServers(boolean)`
+     backed by a static `X509ExtendedTrustManager` (no-op `checkServerTrusted`
+     on plain, `Socket`, and `SSLEngine` overloads; `checkClientTrusted`
+     throws `CertificateException` so it can never silently accept clients).
+     Using `X509ExtendedTrustManager` prevents JSSE from wrapping it in
+     `AbstractTrustManagerWrapper` and re-running endpoint identity checks
+     under `TlsTransport` (`tls/`) or `HttpClient` (`WsTransport` `wss/`).
+   - Exposed `.trustAllServers(boolean)` on `PureJavaZenohPublisher.Builder`,
+     `PureJavaZenohSubscriber.Builder`, and `ZenohConnection.Builder`.
+     Setting both `trustAllServers(true)` and a non-empty `rootCaCertPath`
+     throws `IOException` up front instead of silently ignoring the CA.
+   - Added `--trust-all-servers` (and `-` / `none` for `<rootCaCertPath>`)
+     to `ZenohJavaTlsPub`, `ZenohJavaTlsSub`, `runTlsPub.bat`, and
+     `runTlsSub.bat`.
+   - Covered by `TlsConfigTrustAllTest`, including a full loopback mTLS
+     `TlsTransport` handshake against an untrusted self-signed server that
+     enforces `setNeedClientAuth(true)`.
+
+2. **Unsigned 64-bit `VarInt` + `Extension.z64` (unblocks current-date `autoTimestamp`)**:
+   - Removed the signed `value < 0` guards in `VarInt.encode`, `VarInt.sizeOf`,
+     and `Extension.z64`, treating Java `long` as a full unsigned `u64`
+     (modern NTP64 timestamps have bit 63 set).
+   - Added explicit 10th-byte overflow rejection (`shift == 63 && (b & 0x7E) != 0`)
+     in both array and stream `VarInt.decode` paths.
+   - Covered by `VarIntTest` (`0..u64::MAX`, 10th-byte overflow, 2026
+     wall-clock `Timestamp` round-trips). Also updated `ZenohSession.deliverPush`
+     to fall back to the `PUSH` `Timestamp` extension when `Put.timestamp()`
+     is absent.
+
+3. **Explicit `DeclareFinal` (`0x1A`) codec**:
+   - Added `DeclareFinal` and `Declare.Body.BodyKind.DECLARE_FINAL` so
+     `Declare.Body.decode` consumes only `DeclareFinal`'s own header +
+     optional extension chain instead of draining `r.remaining()` of a
+     multi-message `Frame`.
+   - Updated `ZenohSession.handleDeclare` and added round-trip + shared-frame
+     trailing-message tests in `DeclareBodyRoundTripTest`.
+
+4. **Zenoh `1.10+` `TimestampStack` (`TsStack`, `PUSH` ext `0x07`)**:
+   - Added `TimestampStack` + `TimestampStack.Interception` matching upstream
+     `commons/zenoh-protocol/src/network/timestamp_stack.rs` and
+     `commons/zenoh-codec/src/network/timestamp_stack.rs` (`conf_flags`,
+     `MAX_STACK_SIZE = 255`, UHLC and custom interception records).
+   - Wired `EXT_ID_TS_STACK = 0x07` into `PushExts`, `Push.ofPut`,
+     `ZenohSession.deliverPush`, and `Sample.timestampStack()` (preserving
+     the 6-argument `Sample` constructor for source compatibility).
+   - Covered by `TimestampStackTest`.
+
+Next: commit on branch `1.10.2` when ready, and smoke-test against a live
+`1.10.2` `zenohd` router.
+
+---
+
 ## 2026-09-27 (drop "pre-QoS client" framing, JAR-vs-embed guidance)
 
 Removed all 17 references to the "pre-QoS client". That phrase compared

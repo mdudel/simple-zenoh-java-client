@@ -111,6 +111,45 @@ class DeclareBodyRoundTripTest {
         assertNull(sub.asDeclareToken());
         assertNull(sub.asDeclareQueryable());
         assertNull(sub.asUndeclareToken());
+        assertNull(sub.asDeclareFinal());
         assertNotNull(sub.asDeclareSubscriber());
+    }
+
+    @Test void declareFinalRoundTripsWithAndWithoutExtensions() {
+        Declare bare = Declare.ofDeclareFinal(7L);
+        byte[] bareBytes = bare.encode();
+        Declare bareBack = Declare.decode(new RBuf(bareBytes));
+        assertArrayEquals(bareBytes, bareBack.encode());
+        assertEquals(7L, bareBack.interestId());
+        assertEquals(Declare.Body.BodyKind.DECLARE_FINAL, bareBack.body().kind());
+        assertEquals(DeclareFinal.EMPTY, bareBack.body().asDeclareFinal());
+
+        DeclareFinal withExt = new DeclareFinal(List.of(
+                io.mdudel.zenoh.purejava.wire.Extension.unit(0x02, false)));
+        Declare extBack = roundTrip(Declare.Body.of(withExt));
+        assertEquals(Declare.Body.BodyKind.DECLARE_FINAL, extBack.body().kind());
+        assertEquals(withExt, extBack.body().asDeclareFinal());
+    }
+
+    @Test void declareFinalLeavesTrailingMessageInSharedFrameIntact() {
+        Declare first = Declare.ofDeclareFinal(3L);
+        Declare second = Declare.ofDeclareSubscriber(DeclareSubscriber.ofKeyExpr(9L, "after/final"));
+        byte[] f1 = first.encode();
+        byte[] f2 = second.encode();
+        byte[] combined = new byte[f1.length + f2.length];
+        System.arraycopy(f1, 0, combined, 0, f1.length);
+        System.arraycopy(f2, 0, combined, f1.length, f2.length);
+
+        RBuf cursor = new RBuf(combined);
+        Declare decodedFirst = Declare.decode(cursor);
+        assertEquals(Declare.Body.BodyKind.DECLARE_FINAL, decodedFirst.body().kind());
+        assertEquals(3L, decodedFirst.interestId());
+
+        org.junit.jupiter.api.Assertions.assertTrue(cursor.hasMore(),
+                "DeclareFinal must not consume trailing network messages in the same Frame");
+        Declare decodedSecond = Declare.decode(cursor);
+        assertEquals(Declare.Body.BodyKind.DECLARE_SUBSCRIBER, decodedSecond.body().kind());
+        assertEquals("after/final", decodedSecond.body().asDeclareSubscriber().keySuffix());
+        org.junit.jupiter.api.Assertions.assertFalse(cursor.hasMore());
     }
 }

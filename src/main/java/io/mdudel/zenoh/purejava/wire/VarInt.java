@@ -34,11 +34,12 @@ import java.io.OutputStream;
  *
  * <h2>Invariants</h2>
  * <ul>
- *   <li>Round trip: {@code decode(encode(v)) == v} for all non-negative
- *       {@code long} values.</li>
- *   <li>Negative values throw {@link IllegalArgumentException} on encode.</li>
- *   <li>A varint that would require more than 10 bytes on the wire (i.e. a
- *       malformed 11+ byte encoding) throws on decode.</li>
+ *   <li>Round trip: {@code decode(encode(v)) == v} for all 64-bit unsigned
+ *       values (represented in Java as {@code long}, including values with bit
+ *       63 set which appear negative when viewed as signed {@code long}).</li>
+ *   <li>A varint that would require more than 10 bytes on the wire or sets
+ *       bits above bit 63 in the 10th byte throws {@link IllegalArgumentException}
+ *       on decode.</li>
  *   <li>An unterminated varint (stream EOF before the continuation bit
  *       clears) throws {@link EOFException} on decode.</li>
  * </ul>
@@ -53,16 +54,14 @@ public final class VarInt {
     // ----- encode ---------------------------------------------------------
 
     /**
-     * Encode {@code value} as an unsigned LEB128 varint and return the bytes.
-     * Convenience wrapper around {@link #encode(long, OutputStream)}.
+     * Encode {@code value} (interpreted as an unsigned 64-bit integer) as an
+     * unsigned LEB128 varint and return the bytes. Convenience wrapper around
+     * {@link #encode(long, OutputStream)}.
      *
-     * @throws IllegalArgumentException if {@code value < 0}
+     * @param value unsigned 64-bit value stored in a {@code long}
+     * @return encoded LEB128 bytes (1..10 bytes)
      */
     public static byte[] encode(long value) {
-        if (value < 0) {
-            throw new IllegalArgumentException(
-                    "VarInt.encode: negative values not supported: " + value);
-        }
         // Compute exact size to avoid over-allocating.
         int size = sizeOf(value);
         byte[] out = new byte[size];
@@ -76,17 +75,16 @@ public final class VarInt {
     }
 
     /**
-     * Encode {@code value} as an unsigned LEB128 varint directly to
-     * {@code out}. Returns the number of bytes written.
+     * Encode {@code value} (interpreted as an unsigned 64-bit integer) as an
+     * unsigned LEB128 varint directly to {@code out}. Returns the number of
+     * bytes written.
      *
-     * @throws IllegalArgumentException if {@code value < 0}
-     * @throws IOException              if {@code out.write} throws
+     * @param value unsigned 64-bit value stored in a {@code long}
+     * @param out   destination stream
+     * @return number of bytes written (1..10)
+     * @throws IOException if {@code out.write} throws
      */
     public static int encode(long value, OutputStream out) throws IOException {
-        if (value < 0) {
-            throw new IllegalArgumentException(
-                    "VarInt.encode: negative values not supported: " + value);
-        }
         int written = 0;
         long v = value;
         while ((v & ~0x7FL) != 0) {
@@ -98,12 +96,13 @@ public final class VarInt {
         return written + 1;
     }
 
-    /** Number of bytes {@link #encode} would produce for {@code value}. */
+    /**
+     * Number of bytes {@link #encode} would produce for unsigned 64-bit {@code value}.
+     *
+     * @param value unsigned 64-bit value stored in a {@code long}
+     * @return encoded byte count in {@code 1..10}
+     */
     public static int sizeOf(long value) {
-        if (value < 0) {
-            throw new IllegalArgumentException(
-                    "VarInt.sizeOf: negative values not supported: " + value);
-        }
         int n = 1;
         long v = value;
         while ((v & ~0x7FL) != 0) {
@@ -121,6 +120,9 @@ public final class VarInt {
     /**
      * Decode an unsigned LEB128 varint starting at {@code offset} in {@code src}.
      *
+     * @param src    source byte array
+     * @param offset start offset within {@code src}
+     * @return decoded unsigned 64-bit value (in a {@code long}) and byte count read
      * @throws IllegalArgumentException if the encoding runs off the end of the
      *         array, exceeds {@link #MAX_BYTES}, or would overflow 64 bits.
      */
@@ -137,6 +139,10 @@ public final class VarInt {
             }
             byte b = src[i++];
             bytesRead++;
+            if (shift == 63 && (b & 0x7E) != 0) {
+                throw new IllegalArgumentException(
+                        "VarInt.decode: varint overflows 64 bits at offset " + offset);
+            }
             value |= ((long) (b & 0x7F)) << shift;
             if ((b & 0x80) == 0) {
                 return new Decoded(value, bytesRead);
@@ -150,12 +156,14 @@ public final class VarInt {
 
     /**
      * Decode an unsigned LEB128 varint from {@code in}. Returns the decoded
-     * value.
+     * unsigned 64-bit value stored in a {@code long}.
      *
+     * @param in input stream
+     * @return decoded unsigned 64-bit value
      * @throws EOFException             if the stream ends before the last
      *                                  continuation bit clears
      * @throws IOException              on other stream errors
-     * @throws IllegalArgumentException on malformed encoding (11+ bytes)
+     * @throws IllegalArgumentException on malformed encoding (11+ bytes or 64-bit overflow)
      */
     public static long decode(InputStream in) throws IOException {
         long value = 0;
@@ -165,6 +173,10 @@ public final class VarInt {
             if (b < 0) {
                 throw new EOFException(
                         "VarInt.decode: EOF after " + bytesRead + " byte(s)");
+            }
+            if (shift == 63 && (b & 0x7E) != 0) {
+                throw new IllegalArgumentException(
+                        "VarInt.decode: varint overflows 64 bits");
             }
             value |= ((long) (b & 0x7F)) << shift;
             if ((b & 0x80) == 0) {

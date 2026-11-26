@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit;
  *       (or {@code wss/}) for this sample; use
  *       {@link ZenohJavaSub} for plaintext TCP.</li>
  *   <li>{@code rootCaCertPath} - path to the CA root PEM used to verify
- *       the router's server certificate. Required.</li>
+ *       the router's server certificate, or {@code "-"} / {@code "none"}
+ *       to trust the server without a CA (also available via
+ *       {@code --trust-all-servers}).</li>
  *   <li>{@code clientCertPath} - path to the client leaf certificate
  *       PEM (mTLS). Required.</li>
  *   <li>{@code clientKeyPath} - path to the client private key PEM
@@ -73,11 +75,36 @@ public class ZenohJavaTlsSub {
      * @param args positional CLI arguments; see class-level Javadoc.
      */
     public static void main(String[] args) {
-        if (args.length < 4) {
+        boolean trustAllServers = false;
+        java.util.List<String> positionalList = new java.util.ArrayList<>(args.length);
+        for (String a : args) {
+            if (a == null) continue;
+            if (a.startsWith("--")) {
+                String rest = a.substring(2);
+                int eq = rest.indexOf('=');
+                String name  = (eq >= 0 ? rest.substring(0, eq) : rest).toLowerCase(java.util.Locale.ROOT);
+                String value = (eq >= 0 ? rest.substring(eq + 1) : "");
+                if ("trust-all-servers".equals(name)) {
+                    trustAllServers = value.isEmpty()
+                            || value.equalsIgnoreCase("true")
+                            || value.equals("1");
+                } else {
+                    System.err.println("[zenoh-java-tls-sub] Unknown flag: " + a);
+                    System.err.println("  Expected --trust-all-servers");
+                    System.exit(2);
+                    return;
+                }
+            } else {
+                positionalList.add(a);
+            }
+        }
+        String[] pos = positionalList.toArray(new String[0]);
+
+        if (pos.length < 4) {
             System.err.println("Usage:");
             System.err.println("  java -cp target/classes sample.zenoh.ZenohJavaTlsSub \\");
-            System.err.println("    <endpoint> <rootCaCertPath> <clientCertPath> <clientKeyPath> \\");
-            System.err.println("    [keyExpr] [timeoutSeconds]");
+            System.err.println("    <endpoint> <rootCaCertPath|none> <clientCertPath> <clientKeyPath> \\");
+            System.err.println("    [keyExpr] [timeoutSeconds] [--trust-all-servers]");
             System.err.println();
             System.err.println("Example (Windows):");
             System.err.println("  java -cp target/classes sample.zenoh.ZenohJavaTlsSub ^");
@@ -87,16 +114,22 @@ public class ZenohJavaTlsSub {
             System.err.println("    \"d:\\DEV\\GOAT NET ONBOARDING\\efdi-onboarding\\0472940bda1695cb078cd8e927b7afed-key.pem\"");
             System.exit(2);
         }
-        String endpoint       = args[0];
-        String rootCaCertPath = args[1];
-        String clientCertPath = args[2];
-        String clientKeyPath  = args[3];
+        String endpoint       = pos[0];
+        String rootCaCertPath = pos[1];
+        String clientCertPath = pos[2];
+        String clientKeyPath  = pos[3];
+        if (trustAllServers
+                || "-".equals(rootCaCertPath)
+                || "none".equalsIgnoreCase(rootCaCertPath)) {
+            trustAllServers = true;
+            rootCaCertPath = "";
+        }
 
         // Defense-in-depth against a Windows-argv trap: the java.exe
         // launcher applies MSVCRT-style glob expansion to unquoted
         // ** / * arguments BEFORE main() sees them. Symptom is that
-        // args[4] becomes a filename from the launch directory
-        // (".github" if that's alphabetically first) and args[5]+
+        // pos[4] becomes a filename from the launch directory
+        // (".github" if that's alphabetically first) and pos[5]+
         // become more filenames -- so a bare `runTlsSub.bat` with
         // no explicit keyExpr would silently expand ** into a
         // directory listing and blow up parseLong on a filename.
@@ -105,8 +138,8 @@ public class ZenohJavaTlsSub {
         // did not intentionally quote it that way, fail loudly with
         // an actionable hint instead of subscribing to garbage.
         String keyExpr;
-        if (args.length > 4) {
-            keyExpr = args[4];
+        if (pos.length > 4) {
+            keyExpr = pos[4];
             if (looksLikeGlobbedFilename(keyExpr)) {
                 System.err.println("[zenoh-java-tls-sub] REFUSING to subscribe to '" + keyExpr
                         + "' -- looks like the Windows java launcher glob-expanded a bare **/*");
@@ -120,12 +153,12 @@ public class ZenohJavaTlsSub {
         }
 
         long timeoutSeconds;
-        if (args.length > 5) {
+        if (pos.length > 5) {
             try {
-                timeoutSeconds = Long.parseLong(args[5]);
+                timeoutSeconds = Long.parseLong(pos[5]);
             } catch (NumberFormatException nfe) {
                 System.err.println("[zenoh-java-tls-sub] timeoutSeconds must be a whole number, got '"
-                        + args[5] + "'");
+                        + pos[5] + "'");
                 System.err.println("  (If you're seeing a filename here, the Windows java launcher");
                 System.err.println("   probably glob-expanded a bare ** in your .bat file -- see the");
                 System.err.println("   Windows-argv note in runTlsSub.bat.)");
@@ -140,10 +173,11 @@ public class ZenohJavaTlsSub {
         String pad = "                       ";
         System.out.println("[zenoh-java-tls-sub] endpoint=" + endpoint
                 + "\n" + pad + "keyExpr=" + keyExpr
-                + "\n" + pad + "rootCA=" + rootCaCertPath
+                + "\n" + pad + "rootCA=" + (trustAllServers ? "<trust-all-servers>" : rootCaCertPath)
                 + "\n" + pad + "cert=" + clientCertPath
                 + "\n" + pad + "key=" + clientKeyPath
                 + "\n" + pad + "verifyHostname=false (typical for IP-only endpoints)"
+                + "\n" + pad + "trustAllServers=" + trustAllServers
                 + (timeoutSeconds > 0
                         ? "\n" + pad + "timeout=" + timeoutSeconds + "s"
                         : "\n" + pad + "(Ctrl-C to stop)"));
@@ -162,18 +196,16 @@ public class ZenohJavaTlsSub {
         }));
 
         try {
-            // mTLS builder: server-cert verification via rootCA PEM,
-            // client-cert authentication via cert+key PEM pair.
-            // verifyHostname(false) because the typical field target
-            // is an IP endpoint (CGNAT / Tailscale) where the cert
-            // CN/SAN will not match the connect IP. Trust is still
-            // anchored to the CA root; MITM protection is intact.
+            // mTLS builder: server-cert verification via rootCA PEM (or
+            // skipped when trustAllServers is enabled), client-cert
+            // authentication via cert+key PEM pair.
             PureJavaZenohSubscriber zenohSubscriber = PureJavaZenohSubscriber.builder()
                     .connectEndpoint(endpoint)
                     .rootCaCertPath(rootCaCertPath)
                     .clientCertPath(clientCertPath)
                     .clientKeyPath(clientKeyPath)
                     .verifyHostname(false)
+                    .trustAllServers(trustAllServers)
                     .build();
 
             zenohSubscriber.start();

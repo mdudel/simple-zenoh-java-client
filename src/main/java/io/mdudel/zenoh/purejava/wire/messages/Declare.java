@@ -48,11 +48,11 @@ import java.util.List;
  *   <li>{@link DeclareSubscriber} (0x02) / {@link UndeclareSubscriber} (0x03)</li>
  *   <li>{@link DeclareQueryable} (0x04) / {@link UndeclareQueryable} (0x05)</li>
  *   <li>{@link DeclareToken} (0x06) / {@link UndeclareToken} (0x07)</li>
+ *   <li>{@link DeclareFinal} (0x1A)</li>
  * </ul>
  *
- * <p>Other bodies, notably the DeclareFinal sentinel (0x1A) that closes
- * an interest, are exposed as {@link Body.BodyKind#RAW} with the raw payload
- * bytes preserved so unknown bodies round-trip byte-identically.</p>
+ * <p>Any unknown future body id is exposed as {@link Body.BodyKind#RAW}
+ * with the raw payload bytes preserved.</p>
  */
 public record Declare(
         Long            interestId,             // null iff I==0
@@ -82,6 +82,11 @@ public record Declare(
     /** Convenience: undeclare-a-subscriber with defaults. */
     public static Declare ofUndeclareSubscriber(UndeclareSubscriber us) {
         return new Declare(null, List.of(), Body.of(us));
+    }
+
+    /** Convenience: interest-scoped DeclareFinal sentinel with no extensions. */
+    public static Declare ofDeclareFinal(long interestId) {
+        return new Declare(interestId, List.of(), Body.of(DeclareFinal.EMPTY));
     }
 
     /** Encode this Declare to bytes (this is the network-message payload as delivered inside a Frame). */
@@ -133,6 +138,7 @@ public record Declare(
             DECLARE_SUBSCRIBER, UNDECLARE_SUBSCRIBER,
             DECLARE_QUERYABLE, UNDECLARE_QUERYABLE,
             DECLARE_TOKEN, UNDECLARE_TOKEN,
+            DECLARE_FINAL,
             RAW
         }
 
@@ -145,6 +151,7 @@ public record Declare(
         private final UndeclareQueryable   undeclareQueryable;
         private final DeclareToken         declareToken;
         private final UndeclareToken       undeclareToken;
+        private final DeclareFinal         declareFinal;
         private final byte[]               rawBytes;    // header byte + body, for RAW
 
         private Body(BodyKind kind, DeclareKeyExpr dk, UndeclareKeyExpr uk,
@@ -154,6 +161,7 @@ public record Declare(
                      UndeclareQueryable uq,
                      DeclareToken dt,
                      UndeclareToken ut,
+                     DeclareFinal df,
                      byte[] raw) {
             this.kind = kind;
             this.declareKeyExpr = dk;
@@ -164,23 +172,25 @@ public record Declare(
             this.undeclareQueryable = uq;
             this.declareToken = dt;
             this.undeclareToken = ut;
+            this.declareFinal = df;
             this.rawBytes = raw == null ? null : raw.clone();
         }
 
-        public static Body of(DeclareKeyExpr dk) { return new Body(BodyKind.DECLARE_KEY_EXPR, dk, null, null, null, null, null, null, null, null); }
-        public static Body of(UndeclareKeyExpr uk) { return new Body(BodyKind.UNDECLARE_KEY_EXPR, null, uk, null, null, null, null, null, null, null); }
-        public static Body of(DeclareSubscriber ds) { return new Body(BodyKind.DECLARE_SUBSCRIBER, null, null, ds, null, null, null, null, null, null); }
-        public static Body of(UndeclareSubscriber us) { return new Body(BodyKind.UNDECLARE_SUBSCRIBER, null, null, null, us, null, null, null, null, null); }
-        public static Body of(DeclareQueryable dq) { return new Body(BodyKind.DECLARE_QUERYABLE, null, null, null, null, dq, null, null, null, null); }
-        public static Body of(UndeclareQueryable uq) { return new Body(BodyKind.UNDECLARE_QUERYABLE, null, null, null, null, null, uq, null, null, null); }
-        public static Body of(DeclareToken dt) { return new Body(BodyKind.DECLARE_TOKEN, null, null, null, null, null, null, dt, null, null); }
-        public static Body of(UndeclareToken ut) { return new Body(BodyKind.UNDECLARE_TOKEN, null, null, null, null, null, null, null, ut, null); }
+        public static Body of(DeclareKeyExpr dk) { return new Body(BodyKind.DECLARE_KEY_EXPR, dk, null, null, null, null, null, null, null, null, null); }
+        public static Body of(UndeclareKeyExpr uk) { return new Body(BodyKind.UNDECLARE_KEY_EXPR, null, uk, null, null, null, null, null, null, null, null); }
+        public static Body of(DeclareSubscriber ds) { return new Body(BodyKind.DECLARE_SUBSCRIBER, null, null, ds, null, null, null, null, null, null, null); }
+        public static Body of(UndeclareSubscriber us) { return new Body(BodyKind.UNDECLARE_SUBSCRIBER, null, null, null, us, null, null, null, null, null, null); }
+        public static Body of(DeclareQueryable dq) { return new Body(BodyKind.DECLARE_QUERYABLE, null, null, null, null, dq, null, null, null, null, null); }
+        public static Body of(UndeclareQueryable uq) { return new Body(BodyKind.UNDECLARE_QUERYABLE, null, null, null, null, null, uq, null, null, null, null); }
+        public static Body of(DeclareToken dt) { return new Body(BodyKind.DECLARE_TOKEN, null, null, null, null, null, null, dt, null, null, null); }
+        public static Body of(UndeclareToken ut) { return new Body(BodyKind.UNDECLARE_TOKEN, null, null, null, null, null, null, null, ut, null, null); }
+        public static Body of(DeclareFinal df) { return new Body(BodyKind.DECLARE_FINAL, null, null, null, null, null, null, null, null, df, null); }
         /** Build a RAW body from the FULL sub-message bytes (header byte first). */
         public static Body ofRaw(byte[] fullBodyBytes) {
             if (fullBodyBytes == null || fullBodyBytes.length == 0) {
                 throw new IllegalArgumentException("raw body must be non-empty");
             }
-            return new Body(BodyKind.RAW, null, null, null, null, null, null, null, null, fullBodyBytes);
+            return new Body(BodyKind.RAW, null, null, null, null, null, null, null, null, null, fullBodyBytes);
         }
 
         public BodyKind             kind()                 { return kind; }
@@ -192,6 +202,7 @@ public record Declare(
         public UndeclareQueryable   asUndeclareQueryable() { return undeclareQueryable; }
         public DeclareToken         asDeclareToken()       { return declareToken; }
         public UndeclareToken       asUndeclareToken()     { return undeclareToken; }
+        public DeclareFinal         asDeclareFinal()       { return declareFinal; }
         public byte[]               rawBytes()             { return rawBytes == null ? null : rawBytes.clone(); }
 
         void encode(WBuf w) {
@@ -204,6 +215,7 @@ public record Declare(
                 case UNDECLARE_QUERYABLE  -> undeclareQueryable.encode(w);
                 case DECLARE_TOKEN        -> declareToken.encode(w);
                 case UNDECLARE_TOKEN      -> undeclareToken.encode(w);
+                case DECLARE_FINAL        -> declareFinal.encode(w);
                 case RAW                  -> w.bytes(rawBytes);
             }
         }
@@ -212,14 +224,15 @@ public record Declare(
             int header = r.u8();
             int subId = header & 0x1F;
             return switch (subId) {
-                case DeclareKeyExpr.ID     -> of(DeclareKeyExpr.decode(header, r));
-                case UndeclareKeyExpr.ID   -> of(UndeclareKeyExpr.decode(header, r));
-                case DeclareSubscriber.ID  -> of(DeclareSubscriber.decode(header, r));
+                case DeclareKeyExpr.ID      -> of(DeclareKeyExpr.decode(header, r));
+                case UndeclareKeyExpr.ID    -> of(UndeclareKeyExpr.decode(header, r));
+                case DeclareSubscriber.ID   -> of(DeclareSubscriber.decode(header, r));
                 case UndeclareSubscriber.ID -> of(UndeclareSubscriber.decode(header, r));
-                case DeclareQueryable.ID   -> of(DeclareQueryable.decode(header, r));
-                case UndeclareQueryable.ID -> of(UndeclareQueryable.decode(header, r));
-                case DeclareToken.ID       -> of(DeclareToken.decode(header, r));
-                case UndeclareToken.ID     -> of(UndeclareToken.decode(header, r));
+                case DeclareQueryable.ID    -> of(DeclareQueryable.decode(header, r));
+                case UndeclareQueryable.ID  -> of(UndeclareQueryable.decode(header, r));
+                case DeclareToken.ID        -> of(DeclareToken.decode(header, r));
+                case UndeclareToken.ID      -> of(UndeclareToken.decode(header, r));
+                case DeclareFinal.ID        -> of(DeclareFinal.decode(header, r));
                 default -> {
                     // Consume the rest of the buffer as an opaque RAW body.
                     // We include the header byte so a Body.ofRaw(bytes)-then-encode
@@ -244,6 +257,7 @@ public record Declare(
                 case UNDECLARE_QUERYABLE  -> "Body{" + undeclareQueryable  + "}";
                 case DECLARE_TOKEN        -> "Body{" + declareToken        + "}";
                 case UNDECLARE_TOKEN      -> "Body{" + undeclareToken      + "}";
+                case DECLARE_FINAL        -> "Body{" + declareFinal        + "}";
                 case RAW                  -> "Body{RAW(" + rawBytes.length + "B)}";
             };
         }

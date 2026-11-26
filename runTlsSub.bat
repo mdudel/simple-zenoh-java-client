@@ -7,6 +7,9 @@ REM Args (all optional, in order):
 REM   %1  keyExpr        default: **       (subscribe to everything)
 REM   %2  timeoutSeconds default: 0        (0 = run until Ctrl-C)
 REM
+REM Optional named flag:
+REM   --trust-all-servers   skip server CA validation (mTLS client cert still sent)
+REM
 REM Examples:
 REM   runTlsSub.bat
 REM   runTlsSub.bat "efdi/**"             (only efdi/* keys)
@@ -37,8 +40,8 @@ for %%A in (%*) do (
 set ROUTER=tls/100.64.165.203:7447
 set CERTDIR=D:\GOAT
 set CA=%CERTDIR%\efdi-ca-root.pem
-set CERT=%CERTDIR%\0472940bda1695cb078cd8e927b7afed-cert.pem
-set KEY=%CERTDIR%\0472940bda1695cb078cd8e927b7afed-key.pem
+set CERT=%CERTDIR%\996dfb6c880346559dff117458d27b66-cert.pem
+set KEY=%CERTDIR%\996dfb6c880346559dff117458d27b66-key.pem
 
 REM Positional pass-through. We deliberately DO NOT invent defaults for
 REM %1 / %2 in the batch -- the Java class already defaults keyExpr to
@@ -46,23 +49,55 @@ REM ** and timeoutSeconds to 0 when the corresponding argv slot is
 REM missing. Injecting a batch-level default would force us to put a
 REM bare/quoted ** on the java command line, which is exactly the
 REM Windows-glob trap described above.
-if "%~1"=="" goto :no_args
-if "%~2"=="" goto :one_arg
+REM Walk args so optional --trust-all-servers can appear in any position
+REM without forcing us to invent defaults for keyExpr / timeoutSeconds.
+set "POS1="
+set "POS2="
+set "EXTRA="
+
+:subargloop
+if "%~1"=="" goto :subargsdone
+set "SARG=%~1"
+if /I "%SARG%"=="--trust-all-servers" (
+    if /I "%~2"=="true"  (set "EXTRA=%EXTRA% --trust-all-servers=true"  & shift & shift & goto :subargloop)
+    if /I "%~2"=="false" (set "EXTRA=%EXTRA% --trust-all-servers=false" & shift & shift & goto :subargloop)
+    if "%~2"=="1"        (set "EXTRA=%EXTRA% --trust-all-servers=1"     & shift & shift & goto :subargloop)
+    if "%~2"=="0"        (set "EXTRA=%EXTRA% --trust-all-servers=0"     & shift & shift & goto :subargloop)
+    set "EXTRA=%EXTRA% --trust-all-servers"
+    shift
+    goto :subargloop
+)
+if "%SARG:~0,2%"=="--" (
+    set "EXTRA=%EXTRA% %SARG%"
+    shift
+    goto :subargloop
+)
+if not defined POS1 (
+    set "POS1=%SARG%"
+) else (
+    if not defined POS2 set "POS2=%SARG%"
+)
+shift
+goto :subargloop
+:subargsdone
+
+if not defined POS1 goto :no_args
+if not defined POS2 goto :one_arg
 goto :two_args
 
 :no_args
 java -cp "%~dp0target\classes;%~dp0target\*" sample.zenoh.ZenohJavaTlsSub ^
-  "%ROUTER%" "%CA%" "%CERT%" "%KEY%"
+  "%ROUTER%" "%CA%" "%CERT%" "%KEY%" %EXTRA%
 goto :done
 
 :one_arg
 java -cp "%~dp0target\classes;%~dp0target\*" sample.zenoh.ZenohJavaTlsSub ^
-  "%ROUTER%" "%CA%" "%CERT%" "%KEY%" "%~1"
+  "%ROUTER%" "%CA%" "%CERT%" "%KEY%" "%POS1%" %EXTRA%
 goto :done
 
 :two_args
 java -cp "%~dp0target\classes;%~dp0target\*" sample.zenoh.ZenohJavaTlsSub ^
-  "%ROUTER%" "%CA%" "%CERT%" "%KEY%" "%~1" "%~2"
+  "%ROUTER%" "%CA%" "%CERT%" "%KEY%" "%POS1%" "%POS2%" %EXTRA%
 goto :done
 
 :done
@@ -79,8 +114,8 @@ echo Hard-wired to the GOAT NET onboarding certs + router:
 echo   ROUTER  = tls/100.64.165.203:7447
 echo   CERTDIR = d:\DEV\GOAT NET ONBOARDING\efdi-onboarding
 echo   CA      = %%CERTDIR%%\efdi-ca-root.pem
-echo   CERT    = %%CERTDIR%%\0472940bda1695cb078cd8e927b7afed-cert.pem
-echo   KEY     = %%CERTDIR%%\0472940bda1695cb078cd8e927b7afed-key.pem
+echo   CERT    = %%CERTDIR%%\996dfb6c880346559dff117458d27b66-cert.pem
+echo   KEY     = %%CERTDIR%%\996dfb6c880346559dff117458d27b66-key.pem
 echo.
 echo USAGE:
 echo   runTlsSub.bat [-h ^| --help ^| /?]
@@ -89,6 +124,9 @@ echo.
 echo POSITIONAL ARGS (all optional, in order):
 echo   %%1  keyExpr        default: **   (subscribe to everything)
 echo   %%2  timeoutSeconds default: 0    (0 = run until Ctrl-C)
+echo.
+echo OPTIONAL NAMED FLAGS:
+echo   --trust-all-servers   skip server CA validation (mTLS client cert still sent)
 echo.
 echo EXAMPLES:
 echo   runTlsSub.bat --help

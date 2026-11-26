@@ -96,11 +96,16 @@ public final class Extension {
         return new Extension(id, mandatory, Encoding.UNIT, 0L, new byte[0]);
     }
 
+    /**
+     * Build a Z64 extension carrying a 64-bit unsigned value (stored in a
+     * signed Java {@code long}).
+     *
+     * @param id        4-bit extension id ({@code 0..15})
+     * @param mandatory true if unknown receivers must reject the message
+     * @param value     unsigned 64-bit integer value
+     * @return Z64 extension instance
+     */
     public static Extension z64(int id, boolean mandatory, long value) {
-        if (value < 0) {
-            throw new IllegalArgumentException(
-                    "Extension.z64: value must be unsigned (>= 0), got " + value);
-        }
         return new Extension(id, mandatory, Encoding.Z64, value, new byte[0]);
     }
 

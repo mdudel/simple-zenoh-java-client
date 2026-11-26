@@ -10,8 +10,8 @@ import java.util.List;
 import java.util.Objects;
 
 /**
- * Factory helpers for the three PUSH-scope network extensions currently
- * modelled by this client:
+ * Factory helpers for the PUSH-scope network extensions modelled by this
+ * client:
  *
  * <ul>
  *   <li>{@link #qos(Qos)} - extension id {@code 0x01}, Z64, non-mandatory.
@@ -22,12 +22,15 @@ import java.util.Objects;
  *       <b>mandatory</b> (M=1 on the wire, matching Rust
  *       {@code zextz64!(0x3, true)}). Carries a 32-bit routing id in a
  *       varint.</li>
+ *   <li>{@link #timestampStack(TimestampStack)} - extension id {@code 0x07},
+ *       ZBuf, non-mandatory. Carries the Zenoh 1.10+ hop-by-hop
+ *       {@link TimestampStack}.</li>
  * </ul>
  *
  * <p>These ids come straight from Rust
  * {@code commons/zenoh-protocol/src/network/push.rs::ext}:
  * {@code QoS = zextz64!(0x1, false)}, {@code Timestamp = zextzbuf!(0x2, false)},
- * {@code NodeId = zextz64!(0x3, true)}.</p>
+ * {@code NodeId = zextz64!(0x3, true)}, {@code TsStack = zextzbuf!(0x7, false)}.</p>
  *
  * <p>Callers that use {@link #buildPushExtensions(Qos, Timestamp, long)}
  * get an extension list that is empty (i.e. no extensions to emit) when
@@ -43,6 +46,8 @@ public final class PushExts {
     public static final int EXT_ID_TIMESTAMP = 0x02;
     /** Extension id for the NodeId (routing origin) on PUSH. */
     public static final int EXT_ID_NODE_ID   = 0x03;
+    /** Extension id for the Zenoh 1.10+ TimestampStack on PUSH. */
+    public static final int EXT_ID_TS_STACK  = 0x07;
 
     private PushExts() {}
 
@@ -76,6 +81,7 @@ public final class PushExts {
      *
      * @param nodeId 32-bit unsigned routing id (0 skipped by
      *               {@link #buildPushExtensions})
+     * @return mandatory Z64 extension carrying {@code nodeId}
      * @throws IllegalArgumentException if the id doesn't fit in a u32
      */
     public static Extension nodeId(long nodeId) {
@@ -84,6 +90,18 @@ public final class PushExts {
                     "NodeId must fit in u32 (0..4294967295): " + nodeId);
         }
         return Extension.z64(EXT_ID_NODE_ID, /*mandatory=*/true, nodeId);
+    }
+
+    /**
+     * TimestampStack extension for PUSH (Zenoh 1.10+). Non-mandatory;
+     * ZBuf-encoded {@link TimestampStack}.
+     *
+     * @param tsStack timestamp stack to encode
+     * @return non-mandatory ZBuf extension carrying {@code tsStack}
+     */
+    public static Extension timestampStack(TimestampStack tsStack) {
+        Objects.requireNonNull(tsStack, "tsStack");
+        return Extension.zbuf(EXT_ID_TS_STACK, /*mandatory=*/false, tsStack.encode());
     }
 
     /**
@@ -103,14 +121,32 @@ public final class PushExts {
      * written.</p>
      */
     public static List<Extension> buildPushExtensions(Qos qos, Timestamp ts, long nodeId) {
+        return buildPushExtensions(qos, ts, nodeId, null);
+    }
+
+    /**
+     * Build the extension list for a PUSH including an optional Zenoh 1.10+
+     * {@link TimestampStack}. Extensions are appended in ascending id order
+     * (0x01, 0x02, 0x03, 0x07).
+     *
+     * @param qos     QoS descriptor, or {@code null} / {@link Qos#DEFAULT} to omit
+     * @param ts      network timestamp, or {@code null} to omit
+     * @param nodeId  u32 origin routing id, or {@code 0} to omit
+     * @param tsStack hop-by-hop timestamp stack, or {@code null} to omit
+     * @return ordered extension list (empty when all arguments are at defaults)
+     */
+    public static List<Extension> buildPushExtensions(
+            Qos qos, Timestamp ts, long nodeId, TimestampStack tsStack) {
         boolean haveQos = (qos != null && !qos.isDefault());
-        boolean haveTs  = (ts  != null);
+        boolean haveTs  = (ts != null);
         boolean haveNid = (nodeId != 0);
-        if (!haveQos && !haveTs && !haveNid) return List.of();
-        List<Extension> out = new ArrayList<>(3);
+        boolean haveStk = (tsStack != null);
+        if (!haveQos && !haveTs && !haveNid && !haveStk) return List.of();
+        List<Extension> out = new ArrayList<>(4);
         if (haveQos) out.add(qos(qos));
         if (haveTs)  out.add(timestamp(ts));
         if (haveNid) out.add(nodeId(nodeId));
+        if (haveStk) out.add(timestampStack(tsStack));
         return out;
     }
 
@@ -157,5 +193,22 @@ public final class PushExts {
             }
         }
         return 0L;
+    }
+
+    /**
+     * Extract a Zenoh 1.10+ {@link TimestampStack} from an extension list,
+     * or {@code null} if none is present.
+     *
+     * @param exts extension list from {@link Extension#readAll}
+     * @return decoded {@link TimestampStack}, or {@code null} if absent
+     */
+    public static TimestampStack extractTimestampStack(List<Extension> exts) {
+        if (exts == null) return null;
+        for (Extension e : exts) {
+            if (e.id() == EXT_ID_TS_STACK && e.encoding() == Extension.Encoding.ZBUF) {
+                return TimestampStack.decode(e.asZBuf());
+            }
+        }
+        return null;
     }
 }

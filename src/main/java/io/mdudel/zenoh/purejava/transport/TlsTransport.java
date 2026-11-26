@@ -118,7 +118,7 @@ public final class TlsTransport extends AbstractStreamTransport {
             if (tls.enabledCipherSuites() != null) {
                 params.setCipherSuites(tls.enabledCipherSuites().toArray(new String[0]));
             }
-            if (tls.verifyHostname()) {
+            if (tls.verifyHostname() && !tls.trustAllServers()) {
                 // "HTTPS" is the JDK-standard identification algorithm that checks
                 // the peer cert's SAN (or CN as fallback) against the connect host.
                 params.setEndpointIdentificationAlgorithm("HTTPS");

@@ -7,6 +7,7 @@ package io.mdudel.zenoh.purejava.session;
 
 import io.mdudel.zenoh.purejava.wire.Encoding;
 import io.mdudel.zenoh.purejava.wire.Timestamp;
+import io.mdudel.zenoh.purejava.wire.TimestampStack;
 import io.mdudel.zenoh.purejava.wire.ZenohId;
 
 import java.util.Objects;
@@ -23,8 +24,8 @@ import java.util.Objects;
  * @param encoding       the PUT's declared {@link Encoding}, or
  *                       {@link Encoding#EMPTY} if the publisher didn't
  *                       set one.
- * @param timestamp      the PUT's HLC timestamp, or {@code null} if
- *                       the publisher didn't set one.
+ * @param timestamp      the PUT's HLC timestamp (or PUSH network timestamp
+ *                       fallback), or {@code null} if neither was set.
  * @param sourceId       the publisher's {@link ZenohId} if the PUSH
  *                       carried a NodeId extension, else {@code null}.
  *                       Not all routers propagate this.
@@ -34,14 +35,18 @@ import java.util.Objects;
  *                       do NOT compare against nanos from a different
  *                       JVM (System.nanoTime is not portable across
  *                       processes).
+ * @param timestampStack Zenoh 1.10+ hop-by-hop {@link TimestampStack}
+ *                       extension from the enclosing PUSH, or {@code null}
+ *                       if timestamp instrumentation was not active.
  */
 public record Sample(
-        String    key,
-        byte[]    payload,
-        Encoding  encoding,
-        Timestamp timestamp,     // nullable
-        ZenohId   sourceId,      // nullable
-        long      receivedNanos) {
+        String         key,
+        byte[]         payload,
+        Encoding       encoding,
+        Timestamp      timestamp,       // nullable
+        ZenohId        sourceId,        // nullable
+        long           receivedNanos,
+        TimestampStack timestampStack) { // nullable
 
     public Sample {
         Objects.requireNonNull(key,      "key");
@@ -50,9 +55,18 @@ public record Sample(
         payload = payload.clone();      // defensive copy so caller can't mutate
     }
 
+    /**
+     * Six-argument constructor preserved for callers that do not pass a
+     * {@link TimestampStack}.
+     */
+    public Sample(String key, byte[] payload, Encoding encoding,
+                  Timestamp timestamp, ZenohId sourceId, long receivedNanos) {
+        this(key, payload, encoding, timestamp, sourceId, receivedNanos, null);
+    }
+
     /** Convenience: no timestamp, no source id, "now" as the receive stamp. */
     public static Sample bare(String key, byte[] payload, Encoding encoding) {
-        return new Sample(key, payload, encoding, null, null, System.nanoTime());
+        return new Sample(key, payload, encoding, null, null, System.nanoTime(), null);
     }
 
     /** Convenience: interpret payload as UTF-8 for the common string-payload case. */
@@ -67,6 +81,7 @@ public record Sample(
                 + ", payload=" + payload.length + "B"
                 + (timestamp == null ? "" : ", ts=" + timestamp)
                 + (sourceId  == null ? "" : ", src=" + sourceId)
+                + (timestampStack == null ? "" : ", tsStack=" + timestampStack.records().size())
                 + ", encoding=" + encoding
                 + "}";
     }

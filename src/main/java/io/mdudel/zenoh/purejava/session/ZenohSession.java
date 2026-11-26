@@ -10,12 +10,15 @@ import io.mdudel.zenoh.purejava.transport.TransportException;
 import io.mdudel.zenoh.purejava.wire.Encoding;
 import io.mdudel.zenoh.purejava.wire.KeyExpr;
 import io.mdudel.zenoh.purejava.wire.Extension;
+import io.mdudel.zenoh.purejava.wire.PushExts;
 import io.mdudel.zenoh.purejava.wire.Qos;
 import io.mdudel.zenoh.purejava.wire.RBuf;
 import io.mdudel.zenoh.purejava.wire.Timestamp;
+import io.mdudel.zenoh.purejava.wire.TimestampStack;
 import io.mdudel.zenoh.purejava.wire.ZenohId;
 import io.mdudel.zenoh.purejava.wire.messages.Close;
 import io.mdudel.zenoh.purejava.wire.messages.Declare;
+import io.mdudel.zenoh.purejava.wire.messages.DeclareFinal;
 import io.mdudel.zenoh.purejava.wire.messages.DeclareKeyExpr;
 import io.mdudel.zenoh.purejava.wire.messages.DeclareSubscriber;
 import io.mdudel.zenoh.purejava.wire.messages.Frame;
@@ -689,12 +692,12 @@ public final class ZenohSession implements AutoCloseable {
             return;
         }
         // The FINAL sentinel is a DeclareBody whose sub-id is D_FINAL (0x1A).
-        // We surface it via the isFinal flag and remove the interest so the
-        // listener knows the current-state replay is done.
-        boolean isFinal = declare.body().kind() == Declare.Body.BodyKind.RAW
-                && declare.body().rawBytes() != null
-                && declare.body().rawBytes().length >= 1
-                && (declare.body().rawBytes()[0] & 0x1F) == 0x1A;
+        // Decoded as BodyKind.DECLARE_FINAL (with RAW fallback if hand-constructed).
+        boolean isFinal = declare.body().kind() == Declare.Body.BodyKind.DECLARE_FINAL
+                || (declare.body().kind() == Declare.Body.BodyKind.RAW
+                    && declare.body().rawBytes() != null
+                    && declare.body().rawBytes().length >= 1
+                    && (declare.body().rawBytes()[0] & 0x1F) == DeclareFinal.ID);
         try { listener.onDeclare(declare, isFinal); }
         catch (RuntimeException re) {
             LOG.log(Level.DEBUG, () ->
@@ -725,10 +728,24 @@ public final class ZenohSession implements AutoCloseable {
             LOG.log(Level.DEBUG, () -> "reader: PUT decode failed: " + e.getMessage());
             return;
         }
+        Timestamp ts = put.timestamp();
+        if (ts == null && !push.extensions().isEmpty()) {
+            try { ts = PushExts.extractTimestamp(push.extensions()); }
+            catch (RuntimeException e) {
+                LOG.log(Level.DEBUG, () -> "reader: PUSH Timestamp ext decode failed: " + e.getMessage());
+            }
+        }
+        TimestampStack tsStack = null;
+        if (!push.extensions().isEmpty()) {
+            try { tsStack = PushExts.extractTimestampStack(push.extensions()); }
+            catch (RuntimeException e) {
+                LOG.log(Level.DEBUG, () -> "reader: PUSH TimestampStack ext decode failed: " + e.getMessage());
+            }
+        }
         Sample sample = new Sample(
                 key, put.payload(), put.encoding(),
-                put.timestamp(),  /* sourceId */ null,
-                System.nanoTime());
+                ts, /* sourceId */ null,
+                System.nanoTime(), tsStack);
         int matched = 0;
         for (Subscription sub : subscriptions.values()) {
             if (sub.keyExpr().matches(key)) {

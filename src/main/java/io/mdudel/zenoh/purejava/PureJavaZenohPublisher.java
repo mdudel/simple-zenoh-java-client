@@ -80,6 +80,7 @@ public final class PureJavaZenohPublisher implements AutoCloseable {
     private final String    clientKeyPath;
     private final char[]    keyStorePassword;
     private final boolean   verifyHostname;
+    private final boolean   trustAllServers;
     private final long      leaseMs;
     // ----- optional per-publisher defaults for QoS / Timestamp / NodeId --
     // Any of these can be overridden per publish call via the extended
@@ -106,6 +107,7 @@ public final class PureJavaZenohPublisher implements AutoCloseable {
         this.clientKeyPath    = nz(b.clientKeyPath);
         this.keyStorePassword = b.keyStorePassword;
         this.verifyHostname   = b.verifyHostname;
+        this.trustAllServers  = b.trustAllServers;
         this.leaseMs          = b.leaseMs;
         this.defaultQos       = (b.defaultQos != null) ? b.defaultQos : Qos.DEFAULT;
         this.autoTimestamp    = b.autoTimestamp;
@@ -363,7 +365,14 @@ public final class PureJavaZenohPublisher implements AutoCloseable {
         TlsConfig.Builder tb = TlsConfig.builder().verifyHostname(verifyHostname);
 
         // ---- trust store ----------------------------------------------
-        if (!rootCaCertPath.isEmpty()) {
+        if (trustAllServers) {
+            if (!rootCaCertPath.isEmpty()) {
+                throw new IOException(
+                        "trustAllServers(true) cannot be combined with rootCaCertPath: "
+                                + rootCaCertPath);
+            }
+            tb.trustAllServers();
+        } else if (!rootCaCertPath.isEmpty()) {
             Path p = requireReadable(rootCaCertPath, "rootCaCertPath");
             if (isPem(p)) {
                 tb.trustStorePem(p);
@@ -457,6 +466,7 @@ public final class PureJavaZenohPublisher implements AutoCloseable {
         private String  clientKeyPath    = "";
         private char[]  keyStorePassword = "changeit".toCharArray();
         private boolean verifyHostname   = true;
+        private boolean trustAllServers  = false;
         private long    leaseMs          = ZenohSession.DEFAULT_LEASE_MS;
         private Qos     defaultQos       = Qos.DEFAULT;
         private boolean autoTimestamp    = false;
@@ -470,6 +480,18 @@ public final class PureJavaZenohPublisher implements AutoCloseable {
         public Builder clientKeyPath(String v)   { this.clientKeyPath   = v; return this; }
         public Builder keyStorePassword(char[] v){ this.keyStorePassword = v; return this; }
         public Builder verifyHostname(boolean v) { this.verifyHostname  = v; return this; }
+
+        /**
+         * Skip CA and hostname validation of the remote router certificate.
+         * Client certificate presentation for mTLS remains active when
+         * {@code clientCertPath} and {@code clientKeyPath} are configured.
+         * Mutually exclusive with a non-empty {@code rootCaCertPath}.
+         * Default: {@code false}.
+         *
+         * @param v {@code true} to trust any server certificate without a CA
+         * @return this builder
+         */
+        public Builder trustAllServers(boolean v){ this.trustAllServers = v; return this; }
         public Builder leaseMs(long v)           { this.leaseMs         = v; return this; }
 
         /**

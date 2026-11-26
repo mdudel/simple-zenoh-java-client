@@ -26,6 +26,7 @@ class PushExtsTest {
         assertEquals(0x01, PushExts.EXT_ID_QOS);
         assertEquals(0x02, PushExts.EXT_ID_TIMESTAMP);
         assertEquals(0x03, PushExts.EXT_ID_NODE_ID);
+        assertEquals(0x07, PushExts.EXT_ID_TS_STACK);
     }
 
     // ---- individual extension helpers -----------------------------------
@@ -134,15 +135,10 @@ class PushExtsTest {
     // ---- helpers -------------------------------------------------------
 
     /**
-     * A deterministic "small" timestamp that fits in a 63-bit signed positive
-     * varint. Real wall-clock {@code Timestamp.now()} values overflow into the
-     * sign bit for current dates, which the existing {@code VarInt.encode}
-     * refuses. That's a separate pre-existing issue tracked outside this
-     * test class; the QoS/Timestamp/NodeId API surface itself works
-     * correctly for any value that {@code VarInt} accepts.
+     * Real wall-clock {@code Timestamp.now()} value (bit 63 set for modern
+     * NTP dates, exercising full unsigned 64-bit {@code VarInt} encoding).
      */
     private static Timestamp timestampNow() {
-        return new Timestamp(0x1234_5678_ABCDL,
-                new ZenohId(new byte[] { 0x01, 0x02, 0x03 }));
+        return Timestamp.now(new ZenohId(new byte[] { 0x01, 0x02, 0x03 }));
     }
 }
