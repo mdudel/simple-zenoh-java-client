@@ -232,7 +232,9 @@ public class ZenohJavaTlsPub {
         try {
             // mTLS builder: server-cert verification via rootCA PEM (or
             // skipped when trustAllServers is enabled), client-cert
-            // authentication via cert+key PEM pair.
+            // authentication via cert+key PEM pair. All QoS / Timestamp /
+            // NodeId knobs are opt-in; passing DEFAULT / false / 0
+            // emits no extension bytes at all.
             PureJavaZenohPublisher zenohPublisher = PureJavaZenohPublisher.builder()
                     .connectEndpoint(endpoint)
                     .keyExpr(key)
