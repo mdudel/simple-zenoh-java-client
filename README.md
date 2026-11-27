@@ -10,6 +10,16 @@ routers and peers).
 For the full list of builder options (TLS, mTLS, PEM/PKCS12 certs,
 WebSocket, hostname verification, scout modes, etc.) see [API.md](API.md).
 
+## Zenoh version branches
+
+`main` always tracks the newest supported [Eclipse Zenoh](https://github.com/eclipse-zenoh/zenoh) release (currently **`1.10.2`**).
+
+Each Zenoh release we align against also gets its own named branch, like `1.10.2`. When Zenoh ships a new version and we update the client to match, we cut a branch for that version and move `main` forward to match it. Running an older router and want the client frozen at that point? Just check out the matching version branch instead of `main`:
+
+```
+git checkout 1.10.2
+```
+
 ## API docs
 
 HTML Javadoc is regenerated on every push to `main` and published to

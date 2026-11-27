@@ -8,6 +8,22 @@ what was done, decisions made, and what's next.
 
 ---
 
+## 2026-11-27 (branching model: `main` tracks newest Zenoh version, version branches preserved)
+
+Established the repository branching convention requested by Marty:
+- Named version branches (starting with `1.10.2`) preserve the client state
+  aligned to each Eclipse Zenoh release so users can check out a specific
+  older version branch when needed.
+- `main` always matches the newest Zenoh version branch (currently `1.10.2`).
+- Documented this under `## Zenoh version branches` near the top of
+  `README.md`, committed on `1.10.2`, and fast-forwarded `main` to match
+  `1.10.2` while keeping the `1.10.2` branch intact.
+
+Next: `git push origin 1.10.2 main` to publish both updated branches (which
+will also regenerate GitHub Pages Javadoc from `main`).
+
+---
+
 ## 2026-11-26 (branch `1.10.2`: CA-less mTLS, unsigned u64 VarInt, DeclareFinal, TimestampStack)
 
 Assessed upstream `eclipse-zenoh/zenoh` `1.10.2` (and `main` at `72ea967`)
